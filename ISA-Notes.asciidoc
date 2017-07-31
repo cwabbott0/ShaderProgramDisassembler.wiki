@@ -291,7 +291,7 @@ Value   | Meaning
 === Four Source (FMAFourSrc)
 
 [options="header"]
-|============================| 
+|============================
 | Field   | Bits
 | Src0    | 3
 | Src1    | 3
