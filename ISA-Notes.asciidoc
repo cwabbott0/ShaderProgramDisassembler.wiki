@@ -192,35 +192,35 @@ Both the FMA and ADD units have various instruction formats. The high bits are a
 
 [options="header"]
 |============================
-Field   | Bits
-Src0    | 3
-Opcode  | 20
+| Field   | Bits
+| Src0    | 3
+| Opcode  | 20
 |============================
 
 === Two Source (FMATwoSrc)
 
 [options="header"]
 |============================
-Field   | Bits
-Src0    | 3
-Src1    | 3
-Opcode  | 17
+| Field   | Bits
+| Src0    | 3
+| Src1    | 3
+| Opcode  | 17
 |============================
 
 === Floating-point Comparisons (FMAFcmp)
 
 [options="header"]
 |============================
-Field               | Bits
-Src0                | 3
-Src1                | 3
-Src1 absolute value | 1
-unknown             | 1
-Src1 negate         | 1
-unknown             | 3
-Src0 absolute value | 1
-Comparison op       | 3
-Opcode              | 7
+| Field               | Bits
+| Src0                | 3
+| Src1                | 3
+| Src1 absolute value | 1
+| unknown             | 1
+| Src1 negate         | 1
+| unknown             | 3
+| Src0 absolute value | 1
+| Comparison op       | 3
+| Opcode              | 7
 |============================
 
 Where the comparison ops are given by:
@@ -228,27 +228,27 @@ Where the comparison ops are given by:
 [options="header"]
 |============================
 Value   | Meaning
-0 | Ordered Equal
-1 | Ordered Greater Than
-2 | Ordered Greater Than or Equal
-3 | Unordered Not-Equal
-4 | Ordered Less Than
-5 | Ordered Less Than or Equal
+| 0 | Ordered Equal
+| 1 | Ordered Greater Than
+| 2 | Ordered Greater Than or Equal
+| 3 | Unordered Not-Equal
+| 4 | Ordered Less Than
+| 5 | Ordered Less Than or Equal
 |============================
 
 === Two Source with Floating-point Modifiers (FMATwoSrcFmod)
 
 [options="header"]
 |============================
-Field   | Bits
-Src0        | 3
-Src1        | 3
-unknown     | 1
-Src0 negate | 1
-Src1 negate | 1
-unknown     | 6
-Outmod      | 2
-Opcode      | 6
+| Field       | Bits
+| Src0        | 3
+| Src1        | 3
+| unknown     | 1
+| Src0 negate | 1
+| Src1 negate | 1
+| unknown     | 6
+| Outmod      | 2
+| Opcode      | 6
 |============================
 
 The output modifier (Outmod) is given by:
@@ -256,48 +256,48 @@ The output modifier (Outmod) is given by:
 [options="header"]
 |============================
 Value   | Meaning
-0 | Nothing
-1 | max(output, 0)
-2 | unknown (used in sin/cos)
-3 | saturate
+| 0 | Nothing
+| 1 | max(output, 0)
+| 2 | unknown (used in sin/cos)
+| 3 | saturate
 |============================
 
 === Three Source (FMAThreeSrc)
 
 [options="header"]
 |============================
-Field   | Bits
-Src0    | 3
-Src1    | 3
-Src2    | 3
-Opcode  | 14
+| Field   | Bits
+| Src0    | 3
+| Src1    | 3
+| Src2    | 3
+| Opcode  | 14
 |============================
 
 === Three Source with Floating Point Modifiers (FMAThreeSrcFmod)
 
 [options="header"]
 |============================
-Field       | Bits
-Src0        | 3
-Src1        | 3
-Src2        | 3
-unknown     | 6
-Outmod      | 2
-Src0 negate | 1
-Src1 negate | 1
-Opcode      | 4
+| Field       | Bits
+| Src0        | 3
+| Src1        | 3
+| Src2        | 3
+| unknown     | 6
+| Outmod      | 2
+| Src0 negate | 1
+| Src1 negate | 1
+| Opcode      | 4
 |============================
 
 === Four Source (FMAFourSrc)
 
 [options="header"]
-|============================
-Field   | Bits
-Src0    | 3
-Src1    | 3
-Src2    | 3
-Src3    | 3
-Opcode  | 11
+|============================| 
+| Field   | Bits
+| Src0    | 3
+| Src1    | 3
+| Src2    | 3
+| Src3    | 3
+| Opcode  | 11
 |============================
 
 == ADD (20 bits)
@@ -309,47 +309,47 @@ The instruction formats for ADD are similar, except it can only have up to 2 sou
 
 [options="header"]
 |============================
-Field   | Bits
-Src0    | 3
-Opcode  | 17
+| Field   | Bits
+| Src0    | 3
+| Opcode  | 17
 |============================
 
 === Two Source (ADDTwoSrc)
 
 [options="header"]
 |============================
-Field   | Bits
-Src0    | 3
-Src1    | 3
-Opcode  | 14
+| Field   | Bits
+| Src0    | 3
+| Src1    | 3
+| Opcode  | 14
 |============================
 
 === Two Source with Floating-point Modifiers (ADDTwoSrcFmod)
 
 [options="header"]
 |============================
-Field       | Bits
-Src0        | 3
-Src1        | 3
-unknown     | 1
-Src0 negate | 1
-Src1 negate | 1
-unknown     | 2
-Outmod      | 2
-Opcode      | 7
+| Field       | Bits
+| Src0        | 3
+| Src1        | 3
+| unknown     | 1
+| Src0 negate | 1
+| Src1 negate | 1
+| unknown     | 2
+| Outmod      | 2
+| Opcode      | 7
 |============================
 
 === Floating-point Comparisons (ADDFcmp)
 
 [options="header"]
 |============================
-Field               | Bits
-Src0                | 3
-Src1                | 3
-Comparison op       | 3
-unknown             | 2
-Src0 absolute value | 1
-Src1 absolute value | 1
-Src0 negate         | 1
-Opcode              | 6
+| Field               | Bits
+| Src0                | 3
+| Src1                | 3
+| Comparison op       | 3
+| unknown             | 2
+| Src0 absolute value | 1
+| Src1 absolute value | 1
+| Src0 negate         | 1
+| Opcode              | 6
 |============================
