@@ -32,7 +32,7 @@ The execution unit interacts with these fixed-function blocks through special, v
 = Clauses
 Conceptually, each clause consists of a clause header, followed by one or more 78-bit instruction words and then zero or more 60-bit constants. (Constants are actually 64 bits, but they're loaded the same port as uniform registers and share the same field in the instruction word, which includes 7 bits to choose which uniform register to load, some of which would be unused for constants, so ARM decided to be clever and stick the bottom 4 bits in each instruction where the constant is loaded, so the actual constants in the instruction stream are only 60 bits). But the instruction fetching hardware only works in 128-bit quadwords, so each clause has to be a multiple of 128 bits. To make the representation of the clauses as compact as possible which still making the decoding circuitry relatively simple, the instructions are packed so that two 128-bit quadwords can store 3 78-bit instructions, or 3 128-bit quadwords can store 4 instructions and a 60-bit constant. There were some bits left over, which seem to have been used to make the decoding circuitry a little simpler by somewhat obviating the need to keep track of state between each word.
 
-== Clause format
+== Quadword formats
 The bottom 8 bits of each 128-bit quadword are a "tag" that's read by the decoding circuitry. They describe how to interpret the rest of the word, as well as possibly containing some bits from some of the instructions to decode if there were more bits to spare. The format of the tag is described below.
 
 [cols="8*"]
@@ -97,3 +97,72 @@ Now, we assign constants to quadwords. We do this by looking at the last quadwor
 - If it only contains one instruction, and the previous quadword has an instruction and a split instruction, then we can change the second-to-last quadword to have `C` == 1 and the last to `fmt1` == 2/3 and spread the constant across those two instructions.
 
 For any remaining constants, we simply add quadwords with `fmt1` == 6/7. Note that if there were no constants, and the last quadword only has a split instruction, we need to add a "dummy" constant to keep the processor from executing anything during the empty slot where an instruction could've gone.
+
+== Clause Header
+
+TODO figure this out
+
+- Program stop
+- 32 vs. 64 bit
+- whether a variable-latency instruction exists
+- dependencies
+- "back-to-back" mode from patent?
+
+= Instructions
+
+Now that we know how instructions and constants are packed into clauses, let's take a look at the instructions themselves. Each instruction is executed 3 stages, the register read/write stage, the FMA stage, and the ADD stage, each of which corresponds to a part of the 78 bit instruction word. We'll describe what they do, and the format of their part of the instruction word, in the next sections. We'll go by the order they're executed, as well as the order of the bits in the instruction word.
+
+== Register read/write (35 bits)
+
+As the name suggests, this stage reads from and writes to the register file. The current instruction reads from the register file at the same time that the previous instruction writes to the register file. Thus, the field contains both reads from the current instruction and writes from the previous instruction. Presumably, the scheduler makes this happen by interleaving the execution of multiple clauses from different quads. It only executes one instruction from a given quad every 3 cycles, so that the register write phase of one instruction happens at the same time as the register read phase of the next. Of course, it's possible that the FMA and ADD stages take more than 1 cycle, and more threads are interleaved as a consequence; this is a microarchitectural decision that's not visible to us.
+
+The register file has four ports, two read ports, a read/write port, and a write port. Thus, up to 3 registers can be read during an instruction. These ports are represented directly in the instruction word, with a field for telling each port the register address to use. There are three outputs, corresponding to the three read ports, and two inputs, corresponding to the FMA and ADD results from the previous stage. The ports are controlled through what the ARM patent calls the "register access descriptor," which is a 4-bit entry that says what each of the ports should do. Finally, there is the uniform/const port, which is responsible for loading uniform registers and constants embedded in the clause. Note that the uniforms and constants share the same port, which means that only one uniform or one constant (but not both) can be loaded for an instruction. This port supplies 64 bits of data, though, so two 32-bit parts of the same 64-bit value can be accessed in the same instruction.
+
+The format of the register part of the instruction word is as follows:
+
+[options="header"]
+|============================
+| Field               | Bits
+| Uniform/const       | 8
+| Port 2 (read/write) | 6
+| Port 3 (write)      | 6
+| Port 0 (read)       | 5
+| Port 1 (read)       | 6
+| Control             | 4
+|============================
+
+Control is what ARM calls the "register access descriptor." To save bits, if the Control field is 0, then Port 1 is disabled, and the field for Port 1 instead contains the "real" Control field in the upper 4 bits. Bit 1 is set to 1 if Port 0 is disabled, and bit 0 is unknown (always 0?). If the Control field isn't 0, then both Port 0 and Port 1 are always enabled. In this way, the Control field only needs to describe how Port 2 and Port 3 are configured, except for the magic 0 value, reducing the number of bits required.
+
+Before we get to the actual format of the Control field, though, we need to describe one more subtlety. Each instruction's register field contains the writes for the previous instruction, but what about the writes of the last instruction in the clause? Clauses should be entirely self-contained, so we can't look at the first instruction in the next clause. The answer turns out to be that the first instruction in the clause contains the writes for the last instruction. There are a few extra values for the control field, marked "first instruction," which are only used for the first instruction of a clause. The reads are processed normally, but the writes are delayed until the very end of the clause, after the last instruction. The list of values for the control field is below:
+
+[options="header"]
+|============================
+| Value | Meaning
+| 1     | Write FMA with Port 2
+| 3     | Write FMA with Port 2, read with Port 3
+| 4     | read with Port 3
+| 5     | Write ADD with Port 2
+| 6     | Write ADD with Port 2, read with Port 3
+| 8     | Nothing, first instruction
+| 9     | Write FMA, first instruction
+| 11    | Nothing
+| 12    | read with Port 3, first instruction
+| 15    | Write FMA with Port 2, write ADD with Port 3
+|============================
+
+TODO: this isn't complete, missing a few "first instruction" ones.
+
+The uniform/const bit describes the uniform/const port. If the high bit is set, then the low 7 bits describe which pair of 32-bit uniform registers to load. For example, 10000001 would load from uniform registers 2 and 3. If the high bit isn't set, then the next-highest 3 bits indicate what 64-bit constant to load, while the low 4 bits contain the low 4 bits of the constant. The mapping from from bits to constants is a little strange:
+
+[options="header"]
+|============================
+| Field value | Constant loaded
+| 4           | const0/const1
+| 5           | const2/const3
+| 6           | const4/const5
+| 7           | const6/const7
+| 2           | const8/const9
+| 0           | unused?
+| 1           | unused?
+|============================
+
