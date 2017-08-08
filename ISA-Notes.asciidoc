@@ -30,56 +30,128 @@ Note that in addition to the execution unit, which we've been describing, there 
 The execution unit interacts with these fixed-function blocks through special, variable-latency instructions in the FMA and ADD units. They bypass the usual, fixed-latency mechanism for reading/writing registers, and as such instructions in the same clause can't assume that registers have been read/written after the instruction is done (TODO: verify this for registers being read, and not just written). Instead, any dependent instructions must be put into a separate clause with the appropriate dependencies in the clause header set.
 
 = Clauses
-Conceptually, each clause consists of a clause header, followed by one or more 78-bit instruction words and then zero or more 60-bit constants. (Constants are actually 64 bits, but they're loaded the same port as uniform registers and share the same field in the instruction word, which includes 7 bits to choose which uniform register to load, some of which would be unused for constants, so ARM decided to be clever and stick the bottom 4 bits in each instruction where the constant is loaded, so the actual constants in the instruction stream are only 60 bits). But the instruction fetching hardware only works in 128-bit quadwords, so each clause has to be a multiple of 128 bits. To make the representation of the clauses as compact as possible which still making the decoding circuitry relatively simple, the instructions are packed so that two 128-bit quadwords can store 3 78-bit instructions, or 3 128-bit quadwords can store 4 instructions and a 60-bit constant. There were some bits left over, which seem to have been used to make the decoding circuitry a little simpler by somewhat obviating the need to keep track of state between each word.
+Conceptually, each clause consists of a clause header, followed by one or more 78-bit instruction words and then zero or more 60-bit constants. (Constants are actually 64 bits, but they're loaded the same port as uniform registers and share the same field in the instruction word, which includes 7 bits to choose which uniform register to load, some of which would be unused for constants, so ARM decided to be clever and stick the bottom 4 bits in each instruction where the constant is loaded, so the actual constants in the instruction stream are only 60 bits). But the instruction fetching hardware only works in 128-bit quadwords, so each clause has to be a multiple of 128 bits. To make the representation of the clauses as compact as possible which still making the decoding circuitry relatively simple, the instructions are packed so that two 128-bit quadwords can store 3 78-bit instructions, or 3 128-bit quadwords can store 4 instructions and a 60-bit constant. There were some bits left over, which seem to have been used to obviate the need to keep track of state between each word, simplifying the decoder making it possible to decode the quadwords in parallel. Each format fully describes which instruction(s) in the decoded clause the bits in the quadword represent, and whether one of those instructions is the last instruction.
 
 == Quadword formats
-The bottom 8 bits of each 128-bit quadword are a "tag" that's read by the decoding circuitry. They describe how to interpret the rest of the word, as well as possibly containing some bits from some of the instructions to decode if there were more bits to spare. The format of the tag is described below.
+The bottom 8 bits of each 128-bit quadword are a "tag" that's read by the decoding circuitry. They describe how to interpret the rest of the word, as well as possibly containing some bits from some of the instructions to decode if there were more bits to spare. Each possible tag value is described below.
 
 [cols="8*"]
 |============================
-| `C`          | `S`        3+| `fmt1`                                    3+| `fmt2`
+| 0            | 0            | 1             | 0            | 1          3+| `I1`
 | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
 |============================
 
-In most cases, except as noted, the next 75 bits are the low 75 bits specify the low 75 bits of an instruction word. Where the high 3 bits come from, and where the instruction word is placed in the stream, varies though. The `C` and `fmt1` bits let one select from various formats for the rest of the quadword, described below. The `S` bit usually means that the clause is ending, except for the exceptions described below.
+This is the beginning of a clause with more than one instruction. The next 75 bits of the quadword are the low 75 bits of instruction 0, and `I1` gives the high 3 bits. The high 45 bits of the quadword contain the clause header.
 
-=== Format when `fmt1` == 5
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 0            | 1          3+| `I1`
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-This format is used for the first quadword in a multiple-quadword clause. The next 75 bits are the low 75 bits of the instruction 0 in the stream, while the high 3 bits of instruction 0 are stored in `fmt2`. The highest 45 bits in the quadword store the clause header.
+This is the beginning of a clause with only one instruction. The next 75 bits of the quadword are the low 75 bits of instruction 0, and `I1` gives the high 3 bits. The high 45 bits of the quadword contain the clause header. If `S` is one, then the clause is finished after this quadword. Otherwise, there are later quadwords (that must contain constants).
 
-=== Format when `fmt1` == 1
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 0            | 0            | 0            | 1            | 1
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-This is similar to the format above, except that it's used when the clause only consists of only one quadword. The `S` bit must be set to indicate that the clause stops after this quadword. It's not yet clear why this format is separate from the previous one.
+This quadword contains instruction 1, which is the final instruction. As usual, the next 75 bits are the low 75 bits of instruction 1, and the high 3 bits of the quadword contain the high 3 bits of instruction 1. As before, there may be following constants, in which case `S` is set to 0.
 
-=== Format when `fmt1` == 4
+[cols="8*"]
+|============================
+| 0            | 0            | 1             | 0            | 0          3+| `I1`
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-When this format is set, the next 75 bits, plus `fmt2`, specify either instruction 1 if `S` is not set, or instruction 4 if `S` is set. The `S` bit is reused here, since this quadword can never end a clause. The next 45 bits describe the low 45 bits of the next instruction in the stream (either instruction 2 or 5). Normally, the next quadword has `fmt1` == 0, so that the two quadwords together contain instructions 1 through 3 or 4 through 6.
+This quadword contains instruction 1 and part of instruction 2. The next 75 bits are the low 75 bits of instruction 1, and `I1` contains its high 3 bits. After that, the next 45 bits are the low 45 bits of instruction 2.
 
-=== Format when `fmt1` == 0
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 0            | 0            | 1            | 0            | 0
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-As usual, the next 75 bits and `fmt2` together describe an instruction. If a quadword with this format follows one with `fmt1` == 4, then this instruction is the next instruction after the partially-filled-in one created by the previous quadword. The next 30 bits after that, and the high 3 bits of the quadword, give the rest of the 78-bit instruction that was partially specified by the previous quadword. This leaves 12 bits, which seem to be additional "tag" bits. I've only seen the second-highest and third-highest bits set. I'm not entirely sure what they do, but if they're both 0, then the 75 bits seems to be interpreted as a constant instead of an instruction, with the high 15 bits ignored (set to 0) and `fmt2` playing the same role as when `fmt1` == 6/7.
+This quadword contains instruction 2, which is the final instruction, plus a constant. The next 60 bits are the constant, after which 15 bits are unused, and then there are 30 bits for instruction 2. The high 3 bits of the quadword are the high 3 bits of instruction 2.
 
-If that's not the case, i.e. this follows a quadword with a different format from 0, then it just emits a single instruction following whatever instruction was last completed. This is used for the final instruction if there are 2 or 5 instructions in a clause.
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 0            | 0            | 1            | 0            | 1
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-Note that it's possible for the clause to end after a quadword with this format, in which case `S` is set to 1.
+This quadword contains the final instruction 3 and part of instruction 2. The next 75 bits are the low bits of instruction 3, while the 30 bits after that are the next 30 bits of instruction 2. The high 3 bits of the quadword are the high 3 bits of instruction 2, while the next-highest are the high 3 bits of instruction 3.
 
-=== Format when `C` == 1
+[cols="8*"]
+|============================
+| 0            | 0            | 0             | 0            | 0            | 0            | 0            | 1
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-when `C` is set to 1, `fmt1` has a different meaning. The quadword when `C` == 1 is similar to when `fmt1` == 0, except that the high 3 bits of the regular instruction comes from `fmt1` instead of `fmt2`, and `fmt2` stores the high 3 bits of the partial instruction which started with the last quadword. The extra 12 tag bits are also omitted, meaning that the high 15 bits of the quadword are freed up. They're used to store the low 15 bits of a constant. Where the constant is emitted is based on the `S` bit (this bit is reused because this quadword can never end a clause -- the rest of the constant hasn't been specified yet). Either this is the third quadword in a clause, in which case `S` must be 0, or its the 5th, in which case `S` must be 1. Presumably, the `S` bit controls where the constant goes, except that instead of any possible location as is usual (see the description of `fmt1` == 6/7), there are only two hardcoded locations based on the usual positions of this type of quadword in the instruction stream, since they were running low on available bits.
+The same as the above, except that instruction 3 isn't the final instruction.
 
-=== Format when `fmt1` == 2 or 3
+[cols="8*"]
+|============================
+| 1            | 0          3+| `I1`                                      3+| `I2`
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-This format always comes after a quadword where `C` == 1. As usual, the next 75 bits plus `fmt2` form an instruction after the last created one. The remaining 45 bits are used to finish the 60-bit constant started with the previous instruction. The low bit of `fmt1` must match `S` from the previous instruction, so that we know where to insert the constant.
+The next 75 bits are the low 75 bits of instruction 3, and the high 3 bits of instruction 3 are given by `I1`. The next 30 bits give bits 45-74 of instruction 2, and `I2` gives the high 3 bits of instruction 2. Finally, the remaining high 15 bits are the low 15 bits of the first constant.
 
-=== Format when `fmt1` == 6 or 7
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 1            | 0          3+| `I1`
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
 
-This format creates two 60-bit literals out of the remaining 120 bits. `fmt2`, plus the low bit of `fmt1`, seems to indicate where the constant placed in the instruction stream. It increases when this instruction comes later in the clause, after more instructions have been emitted. Presumably, there is a shared buffer for decoded instructions and constants, and this tells the decoder where to put the constant. This is usually implied, or partially implied, for the other instruction types, but fully spelled out here since there are bits to spare -- this probably simplifies the decoder a little, without bloating code size.
+This must come after a word with the previous format, and gives instruction 4, which must be the final instruction, and the rest of the constant. The next 75 bits are the low 75 bits of instruction 4, and `I1` contains the high 3 bits. The remaining 45 bits give the high 45 bits of the first constant.
+
+[cols="8*"]
+|============================
+| 0            | 1            | 1             | 0            | 0          3+| `I1`
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
+
+This quadword contains instruction 4 and part of instruction 5. The next 75 bits are the low 75 bits of instruction 4, and `I1` contains its high 3 bits. After that, the next 45 bits are the low 45 bits of instruction 5.
+
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 0            | 0            | 1            | 1            | 1
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
+
+This quadword contains the final instruction 6 and part of instruction 5. The next 75 bits are the low bits of instruction 6, while the 30 bits after that are the next 30 bits of instruction 5. The high 3 bits of the quadword are the high 3 bits of instruction 5, while the next-highest are the high 3 bits of instruction 6.
+
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 0            | 0            | 1            | 1            | 0
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
+
+This quadword contains part of instruction 5, which is the final instruction, plus a constant. The next 60 bits are the constant, after which 15 bits are unused, and then there are 30 bits for instruction 5. The high 3 bits of the quadword are the high 3 bits of instruction 5.
+
+[cols="8*"]
+|============================
+| 1            | 1          3+| `I1`                                      3+| `I2`
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
+
+The next 75 bits are the low 75 bits of instruction 6, and the high 3 bits of instruction 6 are given by `I1`. The next 30 bits give bits 45-74 of instruction 5, and `I2` gives the high 3 bits of instruction 5. Finally, the remaining high 15 bits are the low 15 bits of the first constant.
+
+[cols="8*"]
+|============================
+| 0            | `S`          | 0             | 1            | 1          3+| `I1`
+| {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}  | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp} | {nbsp}{nbsp}
+|============================
+
+This must come after a word with the previous format, and gives instruction 7, which must be the final instruction, and the rest of the constant. The next 75 bits are the low 75 bits of instruction 7, and `I1` contains the high 3 bits. The remaining 45 bits give the high 45 bits of the first constant.
 
 == Algorithm for packing clauses
 
-This section describes how the blob compiler seems to use these formats to pack as many instructions and constants into as few words as possible. There may be other equivalent ways to do it, but given how complicated all the different formats are, and the fact that it's not known how much information on what to do is computed from the current quadword vs. how much is deduced from the previous quadwords, it's probably best to stick with what the blob does.
+This section describes how the blob compiler seems to use these formats to pack as many instructions and constants into as few words as possible. There may be other equivalent ways to do it, but given how complicated all the different formats are, and that the hardware decoder and encoding algorithm were developed in tandem, it's probably best to stick with what the blob does.
 
-First, we assign instructions to quadwords. We may assign an entire instruction to a quadword, or we may split an instruction across two quadwords, in which case it is represented using `fmt1` == 4 and `fmt1` == 0 (or `C` == 1) quadwords.
+First, we assign instructions to quadwords. We may assign an entire instruction to a quadword, or we may split an instruction across two quadwords.
 
 - If only one instruction, assign it to the first quadword.
 - Assign the second instruction to the second quadword.
@@ -87,16 +159,16 @@ First, we assign instructions to quadwords. We may assign an entire instruction 
 - Assign the fifth instruction to the third quadword.
 - Assign the sixth instruction to the fourth quadword.
 - Split the seventh instruction acrosss the fourth and fifth quadword.
-- Assign the eighth instruction across the fifth quadword.
+- Assign the eighth instruction to the fifth quadword.
 
 Simply go down the list until there are no more instructions left.
 
-Now, we assign constants to quadwords. We do this by looking at the last quadword, and do the following:
+Now, we assign constants to quadwords if we have any. We do this by looking at the last quadword, and do the following:
 
-- If it only contains an instruction that was split across two quadwords, we must have `fmt1` == 0. Put the constant where the next instruction would have gone, and set the 12 high tag bits to 0 to indicate we have a constant.
-- If it only contains one instruction, and the previous quadword has an instruction and a split instruction, then we can change the second-to-last quadword to have `C` == 1 and the last to `fmt1` == 2/3 and spread the constant across those two instructions.
+- If it only contains an instruction that was split across two quadwords, then there are 75 bits free. Put the constant where the next instruction would have gone, and use the appropriate format to indicate that.
+- If it only contains one instruction, and the previous quadword has an instruction and a split instruction, then we can split the constant across the last two instructions.
 
-For any remaining constants, we simply add quadwords with `fmt1` == 6/7. Note that if there were no constants, and the last quadword only has a split instruction, we need to add a "dummy" constant to keep the processor from executing anything during the empty slot where an instruction could've gone.
+For any remaining constants, we simply add quadwords with two constants each. Note that in some cases, we need to add a "dummy" constant, even when the clause doesn't use any constants, because there's no format that does what we want. For example, say that we have a clause with 5 instructions and no constants. The fourth quadword is supposed to contain only instruction 4, which is the final instruction, but there is no format for that. Instead, we add a constant split across the third and fourth quadwords, since there is a format with a final instruction 4 and part of a constant. From a design point of view, this reduces the number of possible formats, which reduces the complexity of the decoder and means less bits are needed to describe the format.
 
 == Clause Header
 
