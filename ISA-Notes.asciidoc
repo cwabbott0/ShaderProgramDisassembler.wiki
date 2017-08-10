@@ -174,7 +174,7 @@ This format contains two 60-bit constants in the rest of the 120 bits of the qua
 | d     | 7            | 4
 |============================
 
-There is a trivial limit for the number of constants per clause: since each instruction can only load one (64-bit) constant, there can be at most as many instructions as constants. It seems that the blob compiler currently refuses to add more than 5 constants to an 8-instruction clause, although it's happy to use at least 6 constants for a 7-quadword clause. Beyond that, the limit isn't known. However, there are only two remaining values for `pos` that haven't been observed (e and f), so there isn't much space left for more constants.
+There is a trivial limit for the number of constants per clause: since each instruction can only load one (64-bit) constant, there can be at most as many constants as instructions. It seems that the blob compiler currently refuses to add more than 5 constants to an 8-instruction clause, although it's happy to use at least 6 constants for a 7-quadword clause. Beyond that, the limit isn't known. However, there are only two remaining values for `pos` that haven't been observed (e and f), so there isn't much space left for more constants.
 
 == Algorithm for packing clauses
 
@@ -258,12 +258,12 @@ The uniform/const bits describe what the uniform/const port should. The port alw
 [options="header"]
 |============================
 | Field value | Constant loaded
-| 4           | const0/const1
-| 5           | const2/const3
-| 6           | const4/const5
-| 7           | const6/const7
-| 2           | const8/const9
-| 3           | const10/const11
+| 4           | 0
+| 5           | 1
+| 6           | 2
+| 7           | 3
+| 2           | 4
+| 3           | 5
 | 0           | disable?
 | 1           | unused?
 |============================
