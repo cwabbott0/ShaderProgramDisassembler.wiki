@@ -360,8 +360,8 @@ The output modifier (Outmod) is given by:
 Value   | Meaning
 | 0 | Nothing
 | 1 | max(output, 0)
-| 2 | unknown (used in sin/cos)
-| 3 | saturate
+| 2 | clamp(output, -1, 1)
+| 3 | saturate - clamp(output, 0, 1)
 |============================
 
 === Three Source (FMAThreeSrc)
