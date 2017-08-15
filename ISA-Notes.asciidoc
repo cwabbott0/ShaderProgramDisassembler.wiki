@@ -342,15 +342,17 @@ Value   | Meaning
 
 [options="header"]
 |============================
-| Field       | Bits
-| Src0        | 3
-| Src1        | 3
-| unknown     | 1
-| Src0 negate | 1
-| Src1 negate | 1
-| unknown     | 6
-| Outmod      | 2
-| Opcode      | 6
+| Field               | Bits
+| Src0                | 3
+| Src1                | 3
+| Src1 absolute value | 1
+| Src0 negate         | 1
+| Src1 negate         | 1
+| unknown             | 3
+| Src0 absolute value | 1
+| unknown             | 2
+| Outmod              | 2
+| Opcode              | 6
 |============================
 
 The output modifier (Outmod) is given by:
@@ -379,15 +381,19 @@ Value   | Meaning
 
 [options="header"]
 |============================
-| Field       | Bits
-| Src0        | 3
-| Src1        | 3
-| Src2        | 3
-| unknown     | 6
-| Outmod      | 2
-| Src0 negate | 1
-| Src1 negate | 1
-| Opcode      | 4
+| Field               | Bits
+| Src0                | 3
+| Src1                | 3
+| Src2                | 3
+| unknown             | 3
+| Src0 absolute value | 1
+| unknown             | 2
+| Outmod              | 2
+| Src0 negate         | 1
+| Src1 negate         | 1
+| Src1 absolute value | 1
+| Src2 absolute value | 1
+| Opcode              | 2
 |============================
 
 === Four Source (FMAFourSrc)
@@ -430,15 +436,17 @@ The instruction formats for ADD are similar, except it can only have up to 2 sou
 
 [options="header"]
 |============================
-| Field       | Bits
-| Src0        | 3
-| Src1        | 3
-| unknown     | 1
-| Src0 negate | 1
-| Src1 negate | 1
-| unknown     | 2
-| Outmod      | 2
-| Opcode      | 7
+| Field               | Bits
+| Src0                | 3
+| Src1                | 3
+| Src1 absolute value | 1
+| Src0 negate         | 1
+| Src1 negate         | 1
+| unknown             | 2
+| Outmod              | 2
+| unknown             | 2
+| Src0 absolute value | 1
+| Opcode              | 4
 |============================
 
 === Floating-point Comparisons (ADDFcmp)
