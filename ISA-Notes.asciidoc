@@ -201,13 +201,96 @@ For any remaining constants, we simply add quadwords with two constants each. No
 
 == Clause Header
 
-TODO figure this out
+The clause header mainly contains information about "variable-latency" instructions like SSBO loads/stores/atomics, texture sampling, etc. that use a separate functional units. There can be at most one variable-latency instruction per clause. It also indicates when execution should stop, and has some information about branching. The format of the header is as follows:
 
-- Program stop
-- 32 vs. 64 bit
-- whether a variable-latency instruction exists
-- dependencies
-- "back-to-back" mode from patent?
+[options="header"]
+|============================
+| Field                        | Bits
+| unknown                      | 18
+| Register                     | 6
+| Scoreboard dependencies      | 6
+| unknown                      | 2
+| Scoreboard entry             | 3
+| Instruction type             | 4
+| unknown                      | 1
+| Next clause instruction type | 4
+| unknown                      | 1
+|============================
+
+=== Register field
+
+A lot of variable-latency instructions have to interact with the register file in ways that would be awkward to express in the usual manner, i.e. with the per-instruction register field. For example, the STORE instruction has to read up to 4 32-bit registers, which the usual pathways for reading a register can't handle -- they're designed for reading up to three 32-bit or 64-bit registers each cycle, and it also needs to load a 64-bit address from registers. The LOAD instruction can't write to the register until the operation has finished, possibly well after the instruction executes. For cases like these, there's a "register" field in the clause header that lets the variable-latency instruction read/write one, or a sequence of, registers, in a manner different than the usual one. Since there can only be one variable-latency instruction per clause, this field isn't ambiguous about which instruction it applies to.
+
+=== Dependency tracking
+
+No instructions depend upon a high-latency instruction in the same clause and so all the intra-clause scheduling can be done by the compiler. On the other hand, instructions in one clause might depend on a variable-latency instruction in another clause, and the latency obviously can't be known beforehand, so some kind of inter-clause dependency tracking mechanism must exist. Bifrost uses a six-entry https://en.wikipedia.org/wiki/Scoreboarding[scoreboard], with the scoreboard entries and dependencies manually described by the compiler. Each clause has a scoreboard entry, which corresponds to a given bit in the scoreboard. When the clause is dispatched, the bit is set, and when the variable-latency instruction in the clause completes, the bit is cleared. Any clauses afterwards can set that clause's scoreboard entry in its "scoreboard dependencies" bitfield to halt execution until the variable-latency instruction completes.
+
+As a concrete example, consider this program:
+
+[source,glsl]
+----
+layout(std430, binding = 0) buffer myBuffer {
+    int inVal1, inVal2, outVal;
+}
+
+void main() {
+    outVal = inVal1 + inVal2;
+}
+----
+
+It might get translated into something like this, in assembly-like pseudocode (assuming for a second that the loads don't get combined):
+
+[source]
+----
+{
+LOAD.i32 R0, ptr + 0x0
+}
+{
+LOAD.i32 R1, ptr + 0x4
+}
+{
+ADD.i32 R0, R0, R1
+STORE.i32 R0, ptr + 0x8
+}
+----
+
+The second clause must depend on the first two, although the first two are independent and can be executed in any order. The dependency bits to express this might be:
+
+[options="header"]
+|============================
+| Clause | Scoreboard entry | Scoreboard dependencies
+| 1 | 0 | 000000
+| 2 | 1 | 000000
+| 3 | 2 | 000011
+|============================
+
+Since the first two clauses have no dependencies, they will be executed in-order, one immediately after the other. They will queue up two requests to the load/store unit, with scoreboard tags of 0 and 1, and set bits 0 and 1 of the scoreboard. The first load will clear bit 0 of the scoreboard (based on the tag that was sent with the load), and the second load will clear bit 1. The third clause has bits 0 and 1 set in the dependencies, so it will will wait for bits 0 and 1 to clear before executing. Therefore, it won't run until both of the loads have been completed.
+
+The final wrinkle in all of this is that the scoreboard dependencies encoded in the clause are actually the dependencies before the _next_ clause is ready to execute. So in the above example, the actual encoding for the clause would look like:
+
+[options="header"]
+|============================
+| Clause | Scoreboard entry | Scoreboard dependencies
+| 1 | 0 | 000000
+| 2 | 1 | 000011
+| 3 | 2 | 000000
+|============================
+
+The first instruction in a program implicitly has no dependencies. This scheme makes it possible to determine whether the next clause can be run before actually fetching it, presumably simplifying the hardware scheduler a little.
+
+== Instruction type
+
+The "instruction type" and "next clause instruction type" fields tell whether the clause has a variable-latency instruction, and if it does, which kind. Unsurprisingly, the "next clause instruction type" field applies to the next clause to be executed. If the clause doesn't have any variable-latency instructions, then the whole scoreboarding mechanism is skipped -- the clause is always executed immediately and it never sets or clears any scoreboard bits.
+
+[options="header"]
+|============================
+| Value | Instruction type
+| 0     | no variable-latency instruction
+| 5     | SSBO store
+| 6     | SSBO load
+|============================
+
+TODO: fill out this table
 
 = Instructions
 
@@ -250,8 +333,6 @@ Before we get to the actual format of the Control field, though, we need to desc
 | 12    | read with Port 3, first instruction
 | 15    | Write FMA with Port 2, write ADD with Port 3
 |============================
-
-TODO: this isn't complete, missing a few "first instruction" ones.
 
 The uniform/const bits describe what the uniform/const port should. The port always loads 64 bits at a time. For 32-bit opcodes, there are two possible entries in the source field for the low and high 32 bits of data, documented below. If the high bit is set, then the low 7 bits describe which pair of 32-bit uniform registers to load. For example, 10000001 would load from uniform registers 2 and 3. If the high bit isn't set, then the next-highest 3 bits indicate what 64-bit constant to load, while the low 4 bits contain the low 4 bits of the constant. The mapping from from bits to constants is a little strange:
 
