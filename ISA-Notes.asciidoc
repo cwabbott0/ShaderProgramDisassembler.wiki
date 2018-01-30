@@ -220,7 +220,7 @@ The clause header mainly contains information about "variable-latency" instructi
 
 === Register field
 
-A lot of variable-latency instructions have to interact with the register file in ways that would be awkward to express in the usual manner, i.e. with the per-instruction register field. For example, the STORE instruction has to read up to 4 32-bit registers, which the usual pathways for reading a register can't handle -- they're designed for reading up to three 32-bit or 64-bit registers each cycle, and it also needs to load a 64-bit address from registers. The LOAD instruction can't write to the register until the operation has finished, possibly well after the instruction executes. For cases like these, there's a "register" field in the clause header that lets the variable-latency instruction read/write one, or a sequence of, registers, in a manner different than the usual one. Since there can only be one variable-latency instruction per clause, this field isn't ambiguous about which instruction it applies to.
+A lot of variable-latency instructions have to interact with the register file in ways that would be awkward to express in the usual manner, i.e. with the per-instruction register field. For example, the STORE instruction has to read up to 4 32-bit registers, which the usual pathways for reading a register can't handle -- they're designed for reading up to three 32-bit or 64-bit registers each cycle, and it also needs to load a 64-bit address from registers. The LOAD instruction can't write to the register until the operation has finished, possibly well after the instruction executes. For cases like these, there's a "register" field in the clause header that lets the variable-latency instruction read/write one, or a sequence of, registers, in a manner different than the usual one. Since there can only be one variable-latency instruction per clause, this field isn't ambiguous about which instruction it applies to. If more than one register is being read from or written to, it must be a power of two, and the register field must be aligned to that power of two. For example, a two-register source could be R0-R1 (if the register field is 0), R2-R3 (register field is 2), R4-R5, etc. Or a four-register source could be R0-R3, R4-R7, etc.
 
 === Dependency tracking
 
@@ -544,4 +544,72 @@ The instruction formats for ADD are similar, except it can only have up to 2 sou
 | Src1 absolute value | 1
 | Src0 negate         | 1
 | Opcode              | 6
+|============================
+
+= Special instructions
+
+This section describes some of the instructions that interact with fixed-function units like the texture sampler, varying interpolation unit, etc. They oftentimes use a special format, since they have to pass extra information to the fixed-function block.
+
+== Texture instructions
+
+A single instruction encoding is used for every texture operation. What operation to do, and what texture/sampler to use, is encoded in a 32-bit control word which is loaded from the uniform/immediate port. The intention is that it's an immediate, basically used to extend the instruction. Trying to encode everything in the instruction wouldn't go too well, simply because there are too many possible combinations.
+
+The texture instruction is encoded similar to a normal two-source instruction, with the bottom 6 bits devoted to sources, except that bit 6 is also used to encode whether the control word comes from the low 32 bits or high 32 bits of the port. The instruction can read up to 6 registers, with two coming from normal sources and four coming from the special per-clause register (hence they must be adjacent, starting on a multiple of 4). The texture unit then writes the result to the same per-clause register. Hence, those 4 registers are (sometimes) read and then later written.
+
+The format of the control word is as follows:
+
+[options="header"]
+|============================
+| Field                        | Bits
+| Sampler Index/Indirects      | 4
+| Texture Index                | 7
+| Separate Sampler and Texture | 1
+| Filter                       | 1
+| unknown                      | 2
+| Texel Offset                 | 1
+| Shadow                       | 1
+| Array                        | 1
+| Texture Type                 | 2
+| Compute LOD                  | 1
+| No LOD Bias                  | 1
+| Calculate Gradients          | 1
+| unknown                      | 1
+| Result Type                  | 4
+| unknown                      | 4
+|============================
+
+Unlike other architectures, where samplers and textures are just handles passed around, Bifrost seems to use an older binding-table-based approach. There is are two tables, one for samplers and one for textures, containing all the state for each, and the texture instruction chooses an index into each table. If the "Separate Sampler and Texture" bit is set, then the "Texture Index" supplies the index into the texture table, and "Sampler Index/Indirect" provides the index into the sampler table. If the bit is unset, then by default, both indices come from from the "Texture Index" field. However, the "Sampler Index/Indirects" field then provides a bitmask of indirect sources. If the low bit is set, the texture index is "indirect," i.e. it is obtained by a register source. Similarly, if the second-lowest bit is set, the sampler index is indirect. The next two bits are unknown, and always observed as 11. Note that indirect indices are only possible if "Separate Sampler and Texture" is unset -- if it is set, then both indices are always taken directly from their respective fields in the control word.
+
+The "filter" bit is unset for `texelFetch` and `textureGather` operations, where the normal bilinear filtering pipeline is bypassed. The "texel offset" is used for `textureOffset`, and specifies an extra register source for the offset. "Shadow" is used for shadow textures, and implies an extra source for the depth reference. "Array" is similarly used for array textures, and implies another source for the array index. Texture Type indicates the type of texture, as in the following table:
+
+[options="header"]
+|============================
+| Field Value | Type
+| 0 | Cube
+| 1 | Buffer
+| 2 | 2D
+| 3 | 3D
+|============================
+
+The next three bits select between `texture`, `texture` with an LOD bias passed, `textureLod`, and `textureGrad`. All of these provide different ways of changing the computed Level of Detail before sampling the texture. The usage is as follows:
+
+[options="header"]
+|============================
+| GLSL operation          | Compute LOD | No LOD bias | Calculate Gradients
+| plain `texture`         | 1 | 1 | 1
+| `texture` with LOD bias | 1 | 0 | 1
+| `textureLod`            | 0 | 0 | 1
+| `textureGrad`           | 1 | 1 | 0
+|============================
+
+The actual gradients for `textureGrad` would take up too many registers, so they get stored in a separate earlier texture instruction with some unknown fields changed.
+
+Finally, the result type is interpreted based on the following table:
+
+[options="header"]
+|============================
+| Value | Result Type
+| 4 | 32-bit floating point
+| 14 | 32-bit signed integer
+|15 | 32-bit unsigned integer
 |============================
