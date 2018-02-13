@@ -615,3 +615,51 @@ Finally, the result type is interpreted based on the following table:
 | 14 | 32-bit signed integer
 |15 | 32-bit unsigned integer
 |============================
+
+TODO: compact texture instructions, dual texture instructions
+
+== Varying Interpolation
+
+The varying interpolation unit is responsible for, well, interpolating varyings. This gets more complicated with support for per-sample shading and centroid interpolation, which is where most of the complexity comes from. In per-sample shading, the fragment shader is run for each sample, compared to traditional multisampling where the fragment shader is run once per pixel, and samples have different colors only if they are covered by different triangles (or with alpha-to-coverage). In that case, the coordinates used for sampling have to come from the current sample. If the fragment shader is run per-pixel as usual, then the coordinates are normally taken from the center of the pixel. But this doesn't work so well for multisampling, where the sample might not actually lie on the triangle if the triangle doesn't go through the center of the pixel. So, there's an alternate "centroid" sampling method that chooses the coordinates based on the covered samples. Finally, the shader can specify an offset for the coordinates through `interpolateAtOffset` in GLSL. After all this, the result is the coordinates of the point to be sampled. These coordinates are converted to barycentric coordinates, and then the usual barycentric interpolation is applied to the varyings at all three corners of the triangle to get the final result.
+
+On Bifrost, this is all handled through a single instruction. Varyings are always vec4-aligned, i.e. the address is always expressed in 128-bit units, even though there are instructions for interpolating single floats, vec2's, vec3's and vec4's. The instruction always has at least one source, which is always R61. Before the shader starts, R61 is filled out as follows: the low 16 bits contain the sample mask (`gl_SampleMaskIn`), the next 4 bits contain the sample ID if doing per-sample shading (`gl_SampleID`), and the rest of the bits are unknown (always 0?). The sample mask is needed for doing centroid sampling, while the sample ID is needed for doing per-sample shading.
+
+The format of the instruction as follows:
+
+[options="header"]
+|============================
+| Field                        | Bits
+| Src0                         | 3
+| Address                      | 5
+| Components                   | 2
+| Interpolation Type           | 2
+| Reuse previous coordinates   | 1
+| Flat shading                 | 1
+| Opcode (=10100)              | 5
+|============================
+
+The address field requires some explanation. Only addresses under 20 can be encoded directly. This table shows exactly how the field is decoded.
+
+[options="header"]
+|============================
+| Bit pattern | Meaning
+| `0xxxx`       | Interpolate at address `0xxxx`.
+| `100xx`       | Interpolate at address `100xx`.
+| `101xx`       | Unknown.
+| `11xxx`       | The address is indirect, given by an additional source indicated by `xxx`.
+|============================
+
+To get the number of components, add one to the components field.
+
+The interpolation field has the following meaning:
+
+[options="header"]
+|============================
+| Value | Meaning
+| 0 | Force per-fragment sampling (when per-sample shading is enabled).
+| 1 | Centroid sampling.
+| 2 | Normal -- per-sample shading if enabled through GL state, otherwise pixel center.
+| 3 | Use explicit coordinates loaded through a previous instruction.
+|============================
+
+If the coordinates computed would be the same as the previous interpolation instruction, the "reuse previous coordinates" bit can be set. Finally, the "flat shading" bit enables flat shading, where the varying is chosen from one of the triangle corners based on the GL provoking vertex rules.
