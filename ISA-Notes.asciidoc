@@ -1,3 +1,5 @@
+Note: this has been moved to https://github.com/cwabbott0/mali-isa-docs/blob/master/Bifrost.adoc
+
 = Introduction
 
 This page aims to describes, in a hopefully understandable way, what I've discovered so far about the instruction set for ARM's Bifrost architecture. In addition to the technical details, I'll try and give a higher-level view of what's going on; that is, _why_ I think ARM did something, and the design tradeoffs involved, rather than just the instruction encoding and what it does. Some of this can be ascertained from patents, articles, etc., but some of it will necessarily be guesswork.
